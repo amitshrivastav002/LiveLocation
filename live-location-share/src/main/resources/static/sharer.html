@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Share My Live Location</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      margin-bottom: 0.3rem;
+    }
+
+    .status {
+      font-size: 0.9rem;
+      color: #a5b4fc;
+      margin-top: 0.3rem;
+    }
+
+    button {
+      border: none;
+      padding: 0.6rem 1.2rem;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+      margin-right: 0.5rem;
+      margin-top: 0.8rem;
+    }
+
+    #startBtn { background: #22c55e; color: #022c22; }
+    #stopBtn { background: #1f2937; color: #e5e7eb; }
+
+    #map {
+      margin-top: 1rem;
+      height: 350px;
+      border-radius: 0.8rem;
+      overflow: hidden;
+      border: 1px solid #1f2937;
+    }
+
+    .share-link {
+      margin-top: 0.7rem;
+      font-size: 0.9rem;
+      word-break: break-all;
+    }
+
+    .label {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Share My Live Location</h1>
+  <p>Press start to generate a share link and send your live location.</p>
+
+  <button id="startBtn">Start Sharing</button>
+  <button id="stopBtn" disabled>Stop</button>
+
+  <div class="status" id="statusText">Status: Not sharing</div>
+
+  <div class="share-link">
+    <div class="label">Share this link with your friend:</div>
+    <div id="shareUrl">—</div>
+  </div>
+
+  <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const API_BASE = "http://localhost:8080/api/share"; // change if needed
+
+  const startBtn = document.getElementById("startBtn");
+  const stopBtn = document.getElementById("stopBtn");
+  const statusText = document.getElementById("statusText");
+  const shareUrlEl = document.getElementById("shareUrl");
+
+  let shareId = null;
+  let watchId = null;
+
+  let map = L.map("map").setView([0, 0], 2);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19
+  }).addTo(map);
+  let marker = L.marker([0, 0]).addTo(map);
+
+  function setStatus(msg) {
+    statusText.textContent = "Status: " + msg;
+  }
+
+  async function startSession() {
+    const res = await fetch(API_BASE + "/start", {
+      method: "POST"
+    });
+    if (!res.ok) {
+      throw new Error("Failed to start session");
+    }
+    return res.json();
+  }
+
+  async function sendLocation(lat, lng, acc) {
+    if (!shareId) return;
+    await fetch(`${API_BASE}/${shareId}/location`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        latitude: lat,
+        longitude: lng,
+        accuracyM: acc
+      })
+    });
+  }
+
+  async function stopSession() {
+    if (!shareId) return;
+    await fetch(`${API_BASE}/${shareId}/stop`, { method: "POST" });
+  }
+
+  function startGeolocation() {
+    if (!navigator.geolocation) {
+      setStatus("Geolocation not supported");
+      return;
+    }
+
+    setStatus("Requesting GPS permission…");
+    watchId = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = pos.coords.accuracy;
+
+        marker.setLatLng([lat, lng]);
+        map.setView([lat, lng], 16);
+
+        setStatus("Sharing location…");
+        try {
+          await sendLocation(lat, lng, acc);
+        } catch (e) {
+          console.error(e);
+          setStatus("Error sending location");
+        }
+      },
+      (err) => {
+        console.error(err);
+        setStatus("Location error: " + err.message);
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 15000
+      }
+    );
+  }
+
+  startBtn.addEventListener("click", async () => {
+    try {
+      if (shareId) {
+        setStatus("Already sharing");
+        return;
+      }
+      setStatus("Creating session…");
+      const data = await startSession();
+      shareId = data.shareId;
+      shareUrlEl.textContent = data.viewerUrl;
+
+      setStatus("Session started. Waiting for GPS…");
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+
+      startGeolocation();
+    } catch (e) {
+      console.error(e);
+      setStatus("Failed to start: " + e.message);
+    }
+  });
+
+  stopBtn.addEventListener("click", async () => {
+    try {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      await stopSession();
+      setStatus("Stopped sharing");
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    } catch (e) {
+      console.error(e);
+      setStatus("Error stopping: " + e.message);
+    }
+  });
+</script>
+</body>
+</html>

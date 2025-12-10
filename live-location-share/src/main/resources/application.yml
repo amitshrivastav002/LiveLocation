@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/location
+    username: postgres
+    password: 6206688019@gmail.com
+  jpa:
+    hibernate:
+      ddl-auto: update   # for dev; in prod use validate
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+server:
+  port: 8080
